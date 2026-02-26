@@ -1,0 +1,521 @@
+ <!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pinball Wizardry — Gameplay = Ball (Symbolic State Demo)</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0b0d10; color: #e7eef7;
+    }
+    header {
+      padding: 16px 18px; border-bottom: 1px solid rgba(255,255,255,0.08);
+      display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap;
+    }
+    header h1 { font-size: 16px; margin: 0; letter-spacing: 0.2px; }
+    header .sub { opacity: 0.8; font-size: 13px; }
+    main {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 14px;
+      padding: 14px;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .panel {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+    }
+    .panel h2 {
+      font-size: 13px; margin: 0; padding: 10px 12px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      opacity: 0.9;
+    }
+    .canvasWrap { position: relative; }
+    canvas { display: block; width: 100%; height: 520px; }
+    .hud {
+      position: absolute; left: 12px; top: 12px;
+      padding: 10px 12px;
+      background: rgba(0,0,0,0.45);
+      border: 1px solid rgba(255,255,255,0.10);
+      border-radius: 12px;
+      backdrop-filter: blur(6px);
+      font-size: 12px;
+      line-height: 1.35;
+      min-width: 240px;
+    }
+    .hud code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; padding: 12px; }
+    button {
+      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.06);
+      color: #e7eef7;
+      padding: 10px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+    button:hover { background: rgba(255,255,255,0.10); }
+    button:active { transform: translateY(1px); }
+    .small { font-size: 12px; opacity: 0.85; font-weight: 500; }
+    .kv {
+      display: grid; grid-template-columns: 120px 1fr;
+      gap: 8px 10px;
+      padding: 12px;
+    }
+    .kv div { padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); }
+    .kv .k { opacity: 0.75; font-size: 12px; }
+    .kv .v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .log {
+      max-height: 240px;
+      overflow: auto;
+      padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      line-height: 1.35;
+      background: rgba(0,0,0,0.25);
+    }
+    .hint { padding: 12px; opacity: 0.85; font-size: 12px; border-top: 1px solid rgba(255,255,255,0.08); }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.16);
+      background: rgba(255,255,255,0.06);
+      margin-right: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+      canvas { height: 460px; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Pinball Wizardry — <span style="opacity:.9">Gameplay = Ball</span></h1>
+  <div class="sub">A symbolic pinball state machine: gestures bias transitions, ball traces the algorithm.</div>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Zone Graph + Ball Trace</h2>
+    <div class="canvasWrap">
+      <canvas id="c" width="1100" height="520"></canvas>
+      <div class="hud" id="hud"></div>
+    </div>
+    <div class="row">
+      <button id="btnL">L — Left Flipper <span class="small">(A)</span></button>
+      <button id="btnR">R — Right Flipper <span class="small">(L)</span></button>
+      <button id="btnN">N — Nudge <span class="small">(Space)</span></button>
+      <button id="btnT">T — Tilt/Reset <span class="small">(T)</span></button>
+      <button id="btnAuto">Toggle Autoplay</button>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <h2>State + Mapping (for the paper)</h2>
+    <div class="kv">
+      <div class="k">zone</div><div class="v" id="vZone">launch</div>
+      <div class="k">energy</div><div class="v" id="vEnergy">0.60</div>
+      <div class="k">risk</div><div class="v" id="vRisk">0.10</div>
+      <div class="k">combo</div><div class="v" id="vCombo">0</div>
+      <div class="k">last event</div><div class="v" id="vEvent">LAUNCH</div>
+      <div class="k">suggested mapping</div>
+      <div class="v" id="vMap">
+        density = f(energy, combo)<br/>
+        pitch = g(zone, energy)<br/>
+        timbre = h(zone, event)<br/>
+        chaos = k(risk, nudge)
+      </div>
+    </div>
+
+    <h2>Event Log</h2>
+    <div class="log" id="log"></div>
+
+    <div class="hint">
+      <div style="margin-bottom:8px; opacity:.95;">
+        Keyboard:
+        <span class="pill">A</span>Left
+        <span class="pill">L</span>Right
+        <span class="pill">Space</span>Nudge
+        <span class="pill">T</span>Tilt
+      </div>
+      This is a <b>symbolic</b> model: the ball’s “physics” are discrete transitions (good for reproducible papers).
+    </div>
+  </aside>
+</main>
+
+<script>
+/**
+ * Symbolic Pinball: "Gameplay = Ball"
+ * - zones are nodes in a graph
+ * - ball moves node-to-node
+ * - gestures bias transition probabilities
+ * - risk rises without hits; drain more likely when risk is high
+ *
+ * This is designed for screenshots/figures and clarity, not realism.
+ */
+
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+
+const ui = {
+  hud: document.getElementById("hud"),
+  vZone: document.getElementById("vZone"),
+  vEnergy: document.getElementById("vEnergy"),
+  vRisk: document.getElementById("vRisk"),
+  vCombo: document.getElementById("vCombo"),
+  vEvent: document.getElementById("vEvent"),
+  log: document.getElementById("log")
+};
+
+// --- Graph layout (paper-friendly, stable) ---
+const nodes = {
+  launch:   { x: 0.18, y: 0.18, label: "launch" },
+  leftLane: { x: 0.18, y: 0.50, label: "leftLane" },
+  bumperA:  { x: 0.36, y: 0.36, label: "bumperA" },
+  rightLane:{ x: 0.82, y: 0.50, label: "rightLane" },
+  bumperB:  { x: 0.64, y: 0.36, label: "bumperB" },
+  drain:    { x: 0.50, y: 0.84, label: "drain" }
+};
+
+const edges = [
+  // base flow
+  ["launch","leftLane","start"],
+  ["launch","rightLane","start"],
+  ["leftLane","bumperA","L boosts"],
+  ["rightLane","bumperB","R boosts"],
+  ["bumperA","leftLane","rebound"],
+  ["bumperB","rightLane","rebound"],
+  // risk routes (probabilistic)
+  ["leftLane","drain","risk(p)"],
+  ["rightLane","drain","risk(p)"],
+  ["bumperA","drain","high risk(p)"],
+  ["bumperB","drain","high risk(p)"]
+];
+
+// --- State ---
+let state = {
+  zone: "launch",
+  energy: 0.60,
+  risk: 0.10,
+  combo: 0,
+  lastEvent: "LAUNCH",
+  lastGesture: null,
+  timeSinceHit: 0
+};
+
+// Ball animation between nodes
+let ball = {
+  from: "launch",
+  to: "leftLane",
+  t: 1,          // 0..1 progress
+  speed: 0.012   // animation speed
+};
+
+// Autoplay (for demos in talks)
+let autoplay = false;
+
+// --- Utilities ---
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function rand() { return Math.random(); }
+function fmt(n) { return n.toFixed(2); }
+
+function nodePos(name) {
+  const n = nodes[name];
+  return { x: n.x * canvas.width, y: n.y * canvas.height };
+}
+
+function logLine(line) {
+  const t = new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+  ui.log.innerHTML = `[${t}] ${line}<br/>` + ui.log.innerHTML;
+}
+
+// --- Transition model (symbolic gameplay) ---
+function transition(gesture) {
+  // Tilt = reset
+  if (gesture === "T") {
+    state = { zone:"launch", energy:0.60, risk:0.10, combo:0, lastEvent:"TILT_RESET", lastGesture:"T", timeSinceHit:0 };
+    ball.from = "launch"; ball.to = (rand()<0.5 ? "leftLane":"rightLane"); ball.t = 0;
+    logLine("TILT_RESET → (zone=launch, energy=0.60, risk=0.10, combo=0)");
+    return;
+  }
+
+  // Update "time since hit" and risk drift
+  const hit = (gesture === "L" || gesture === "R");
+  if (hit) state.timeSinceHit = 0;
+  else state.timeSinceHit += 1;
+
+  // Risk rises if no hit; nudges raise chaos slightly
+  state.risk = clamp(state.risk + (hit ? -0.02 : 0.015) + (gesture === "N" ? 0.03 : 0), 0.02, 0.95);
+
+  // Energy: hits add energy, otherwise decays
+  state.energy = clamp(state.energy + (hit ? 0.12 : -0.03) + (gesture === "N" ? 0.04 : 0), 0.10, 1.00);
+
+  // Combo: consecutive hits increase combo, else slowly drops
+  if (hit) state.combo += 1;
+  else state.combo = Math.max(0, state.combo - 1);
+
+  state.lastGesture = gesture || null;
+
+  // Decide next zone based on current zone + gesture bias
+  const z = state.zone;
+
+  // Drain probability increases with risk and is higher in bumpers
+  const baseDrain = state.risk * (z.startsWith("bumper") ? 0.9 : 0.6);
+  if (rand() < baseDrain && z !== "launch") {
+    state.lastEvent = "DRAIN";
+    state.zone = "drain";
+    ballHop(z, "drain");
+    logLine(`${gesture || "—"} → DRAIN (p≈${fmt(baseDrain)})`);
+    return;
+  }
+
+  // Normal biased transitions
+  if (z === "launch") {
+    state.lastEvent = "LAUNCH";
+    state.zone = (rand() < 0.5 ? "leftLane" : "rightLane");
+    ballHop("launch", state.zone);
+    logLine(`${gesture || "—"} → LAUNCH → ${state.zone}`);
+    return;
+  }
+
+  if (z === "leftLane") {
+    if (gesture === "L") {
+      state.lastEvent = "HIT_LEFT";
+      state.zone = "bumperA";
+      ballHop("leftLane","bumperA");
+      logLine("L → HIT_LEFT → bumperA");
+    } else {
+      state.lastEvent = "ROLL";
+      // drift: sometimes cross to rightLane (nudges increase this)
+      const cross = (gesture === "N") ? 0.45 : 0.18;
+      state.zone = (rand() < cross ? "rightLane" : "leftLane");
+      ballHop("leftLane", state.zone);
+      logLine(`${gesture || "—"} → ROLL → ${state.zone}`);
+    }
+    return;
+  }
+
+  if (z === "rightLane") {
+    if (gesture === "R") {
+      state.lastEvent = "HIT_RIGHT";
+      state.zone = "bumperB";
+      ballHop("rightLane","bumperB");
+      logLine("R → HIT_RIGHT → bumperB");
+    } else {
+      state.lastEvent = "ROLL";
+      const cross = (gesture === "N") ? 0.45 : 0.18;
+      state.zone = (rand() < cross ? "leftLane" : "rightLane");
+      ballHop("rightLane", state.zone);
+      logLine(`${gesture || "—"} → ROLL → ${state.zone}`);
+    }
+    return;
+  }
+
+  if (z === "bumperA") {
+    state.lastEvent = "BUMPER_A";
+    state.zone = "leftLane";
+    ballHop("bumperA","leftLane");
+    logLine(`${gesture || "—"} → BUMPER_A → leftLane`);
+    return;
+  }
+
+  if (z === "bumperB") {
+    state.lastEvent = "BUMPER_B";
+    state.zone = "rightLane";
+    ballHop("bumperB","rightLane");
+    logLine(`${gesture || "—"} → BUMPER_B → rightLane`);
+    return;
+  }
+
+  if (z === "drain") {
+    // In drain: without tilt, ball "sits" and energy decays (failure mode)
+    state.lastEvent = "FAILED_STATE";
+    state.energy = clamp(state.energy - 0.06, 0.10, 1.00);
+    state.combo = 0;
+    logLine(`${gesture || "—"} → FAILED_STATE (tilt to reset)`);
+    return;
+  }
+}
+
+function ballHop(from, to) {
+  ball.from = from;
+  ball.to = to;
+  ball.t = 0;
+}
+
+// --- Mapping (what you can cite in the paper) ---
+function mappingPreview() {
+  // Example mapping you can reference in text:
+  // density: more energy + combo => denser
+  const density = clamp(0.15 + state.energy * 0.55 + (state.combo * 0.03), 0.15, 0.95);
+  // pitch: zone sets register, energy raises it
+  const zonePitchBase = ({launch: 0, leftLane: 2, rightLane: 4, bumperA: 7, bumperB: 9, drain: -12})[state.zone] ?? 0;
+  const pitch = zonePitchBase + Math.round(state.energy * 7);
+  // timbre: zone/event tags
+  const timbre = (state.zone === "drain") ? "muted/lowpass" :
+                 (state.zone.startsWith("bumper")) ? "bright/percussive" :
+                 "neutral";
+  // chaos: risk + nudges
+  const chaos = clamp(state.risk + (state.lastGesture === "N" ? 0.2 : 0), 0, 1);
+
+  return { density, pitch, timbre, chaos };
+}
+
+// --- Rendering ---
+function draw() {
+  // background
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle = "#0b0d10";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // edges
+  for (const [a,b,label] of edges) {
+    const A = nodePos(a), B = nodePos(b);
+    ctx.strokeStyle = "rgba(231,238,247,0.18)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(A.x, A.y);
+    ctx.lineTo(B.x, B.y);
+    ctx.stroke();
+
+    // arrow head (simple)
+    const ang = Math.atan2(B.y - A.y, B.x - A.x);
+    const len = 10;
+    ctx.beginPath();
+    ctx.moveTo(B.x, B.y);
+    ctx.lineTo(B.x - len*Math.cos(ang-0.35), B.y - len*Math.sin(ang-0.35));
+    ctx.lineTo(B.x - len*Math.cos(ang+0.35), B.y - len*Math.sin(ang+0.35));
+    ctx.closePath();
+    ctx.fillStyle = "rgba(231,238,247,0.18)";
+    ctx.fill();
+
+    // label midpoint
+    const mx = (A.x + B.x)/2, my = (A.y + B.y)/2;
+    ctx.fillStyle = "rgba(231,238,247,0.55)";
+    ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText(label, mx + 8, my - 6);
+  }
+
+  // nodes
+  for (const [name, n] of Object.entries(nodes)) {
+    const p = nodePos(name);
+    const isActive = (name === state.zone);
+    const r = 26;
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI*2);
+    ctx.fillStyle = isActive ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.06)";
+    ctx.fill();
+    ctx.strokeStyle = isActive ? "rgba(255,255,255,0.45)" : "rgba(255,255,255,0.18)";
+    ctx.lineWidth = isActive ? 3 : 2;
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(231,238,247,0.92)";
+    ctx.font = "13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+    ctx.fillText(n.label, p.x - 26, p.y + 44);
+  }
+
+  // ball animation position
+  const from = nodePos(ball.from);
+  const to = nodePos(ball.to);
+  const bx = lerp(from.x, to.x, smoothstep(ball.t));
+  const by = lerp(from.y, to.y, smoothstep(ball.t));
+
+  // "trail" (shows trace)
+  ctx.beginPath();
+  ctx.arc(bx, by, 12, 0, Math.PI*2);
+  ctx.fillStyle = "rgba(231,238,247,0.92)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,0.25)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // inner glow based on energy
+  ctx.beginPath();
+  ctx.arc(bx, by, 18, 0, Math.PI*2);
+  ctx.strokeStyle = `rgba(255,255,255,${0.10 + state.energy*0.22})`;
+  ctx.lineWidth = 10;
+  ctx.stroke();
+
+  // update UI text
+  const map = mappingPreview();
+  ui.hud.innerHTML = `
+    <div><b>Gesture</b>: <code>${state.lastGesture ?? "—"}</code> &nbsp; <b>Event</b>: <code>${state.lastEvent}</code></div>
+    <div><b>Zone</b>: <code>${state.zone}</code></div>
+    <div style="margin-top:6px;"><b>State</b></div>
+    <div>energy: <code>${fmt(state.energy)}</code> &nbsp; risk: <code>${fmt(state.risk)}</code> &nbsp; combo: <code>${state.combo}</code></div>
+    <div style="margin-top:6px;"><b>Mapping preview</b></div>
+    <div>density: <code>${fmt(map.density)}</code> &nbsp; pitch: <code>${map.pitch}</code></div>
+    <div>timbre: <code>${map.timbre}</code> &nbsp; chaos: <code>${fmt(map.chaos)}</code></div>
+  `;
+
+  ui.vZone.textContent = state.zone;
+  ui.vEnergy.textContent = fmt(state.energy);
+  ui.vRisk.textContent = fmt(state.risk);
+  ui.vCombo.textContent = String(state.combo);
+  ui.vEvent.textContent = state.lastEvent;
+}
+
+function smoothstep(t) { return t*t*(3 - 2*t); }
+
+// --- Animation loop ---
+let last = performance.now();
+function tick(now) {
+  const dt = now - last;
+  last = now;
+
+  // move ball
+  ball.t = Math.min(1, ball.t + ball.speed * (dt / 16.67));
+
+  // when arrived, if autoplay then step
+  if (ball.t >= 1 && autoplay) {
+    // autoplay chooses sparse gestures to show bias + risk
+    const p = rand();
+    let g = null;
+    if (state.zone === "leftLane" && p < 0.35) g = "L";
+    else if (state.zone === "rightLane" && p < 0.35) g = "R";
+    else if (p < 0.10) g = "N";
+    else if (state.zone === "drain" && p < 0.25) g = "T";
+    transition(g);
+  }
+
+  draw();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// --- Controls ---
+document.getElementById("btnL").addEventListener("click", () => transition("L"));
+document.getElementById("btnR").addEventListener("click", () => transition("R"));
+document.getElementById("btnN").addEventListener("click", () => transition("N"));
+document.getElementById("btnT").addEventListener("click", () => transition("T"));
+document.getElementById("btnAuto").addEventListener("click", () => {
+  autoplay = !autoplay;
+  logLine(`AUTOPLAY = ${autoplay}`);
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  if (e.code === "KeyA") transition("L");
+  if (e.code === "KeyL") transition("R");
+  if (e.code === "Space") { e.preventDefault(); transition("N"); }
+  if (e.code === "KeyT") transition("T");
+});
+
+// Initialize
+logLine("Ready. Press A/L/Space/T or use buttons. Toggle Autoplay for a hands-free demo.");
+transition(null); // start from launch into a lane
+</script>
+</body>
+</html>
