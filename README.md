@@ -56,3 +56,8 @@ The HUD, state panel, event log, and ball trace should all describe the same tra
 ### Out of scope
 
 Realistic ball physics, scoring, multiple balls, additional table zones, detailed tilt rules, and TidalCycles/audio implementation.
+
+
+## PlayPulse research programme
+
+This repository is a core subproject of [PlayPulse](https://github.com/pekollik/PlayPulse). See the central research roadmap and the related [Kraftwerk instrumentation study](https://github.com/pekollik/Kraftwerk).
